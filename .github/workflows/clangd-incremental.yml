@@ -17,7 +17,6 @@ concurrency:
 jobs:
   clangd-module-tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
 
     steps:
       - name: Checkout
@@ -106,6 +105,16 @@ jobs:
 
       - name: Record source revision for next incremental build
         run: echo "$GITHUB_SHA" > build/.clangd-incremental-base
+
+      - name: Export reusable LLVM build tree
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: llvm-clangd-build
+          path: build/
+          if-no-files-found: error
+          compression-level: 1
+          retention-days: 7
 
       - name: Show compiler cache statistics
         if: always()
