@@ -1,4 +1,5 @@
 name: Reproduce define_static_array template ICE
+# Isolated P2996 branch regression check
 
 on:
   push:
