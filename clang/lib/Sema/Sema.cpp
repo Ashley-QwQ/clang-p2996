@@ -1626,7 +1626,11 @@ void Sema::ActOnEndOfTranslationUnit() {
 DeclContext *Sema::getFunctionLevelDeclContext(bool AllowLambda) const {
   DeclContext *DC = CurContext;
 
-  while (true) {
+  // Sema can temporarily have no enclosing declaration context while
+  // evaluating a constant expression during CodeGen (for example, when
+  // debug info asks for the value of an inline static data member).
+  // In that case there is no function-level context to recover.
+  while (DC) {
     if (isa<BlockDecl>(DC) || isa<EnumDecl>(DC) || isa<CapturedDecl>(DC) ||
         isa<RequiresExprBodyDecl>(DC) || isa<ExpansionStmtDecl>(DC)) {
       DC = DC->getParent();
@@ -1645,19 +1649,20 @@ DeclContext *Sema::getFunctionLevelDeclContext(bool AllowLambda) const {
 /// in a 'block', this returns the containing context.
 FunctionDecl *Sema::getCurFunctionDecl(bool AllowLambda) const {
   DeclContext *DC = getFunctionLevelDeclContext(AllowLambda);
-  return dyn_cast<FunctionDecl>(DC);
+  return dyn_cast_or_null<FunctionDecl>(DC);
 }
 
 ObjCMethodDecl *Sema::getCurMethodDecl() {
   DeclContext *DC = getFunctionLevelDeclContext();
-  while (isa<RecordDecl>(DC))
+  while (DC && isa<RecordDecl>(DC))
     DC = DC->getParent();
-  return dyn_cast<ObjCMethodDecl>(DC);
+  return dyn_cast_or_null<ObjCMethodDecl>(DC);
 }
 
 NamedDecl *Sema::getCurFunctionOrMethodDecl() const {
   DeclContext *DC = getFunctionLevelDeclContext();
-  if (isa<ObjCMethodDecl>(DC) || isa<FunctionDecl>(DC))
+  if (isa_and_nonnull<ObjCMethodDecl>(DC) ||
+      isa_and_nonnull<FunctionDecl>(DC))
     return cast<NamedDecl>(DC);
   return nullptr;
 }
@@ -2125,11 +2130,14 @@ void Sema::checkTypeSupport(QualType Ty, SourceLocation Loc, ValueDecl *D) {
     SYCL().deepTypeCheckForDevice(Loc, Visited, D);
   }
 
-  Decl *C = cast<Decl>(getCurLexicalContext());
+  // Constant evaluation can diagnose a declaration while no lexical
+  // declaration context is active (for example, while evaluating a
+  // reflection metafunction during module code generation).
+  Decl *C = dyn_cast_or_null<Decl>(getCurLexicalContext());
 
   // Memcpy operations for structs containing a member with unsupported type
   // are ok, though.
-  if (const auto *MD = dyn_cast<CXXMethodDecl>(C)) {
+  if (const auto *MD = dyn_cast_or_null<CXXMethodDecl>(C)) {
     if ((MD->isCopyAssignmentOperator() || MD->isMoveAssignmentOperator()) &&
         MD->isTrivial())
       return;
@@ -2141,9 +2149,9 @@ void Sema::checkTypeSupport(QualType Ty, SourceLocation Loc, ValueDecl *D) {
 
   // Try to associate errors with the lexical context, if that is a function, or
   // the value declaration otherwise.
-  const FunctionDecl *FD = isa<FunctionDecl>(C)
-                               ? cast<FunctionDecl>(C)
-                               : dyn_cast_or_null<FunctionDecl>(D);
+  const FunctionDecl *FD = dyn_cast_or_null<FunctionDecl>(C);
+  if (!FD)
+    FD = dyn_cast_or_null<FunctionDecl>(D);
 
   auto CheckDeviceType = [&](QualType Ty) {
     if (Ty->isDependentType())

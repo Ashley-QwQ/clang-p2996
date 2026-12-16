@@ -1,0 +1,153 @@
+name: clangd incremental module tests
+
+on:
+  push:
+    branches:
+      - fix/reflection-static-array-linkage
+  pull_request:
+    branches:
+      - p2996
+      - purpose
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clangd-module-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  clangd-module-tests:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake ccache python3 libxml2-dev libzstd-dev zlib1g-dev libffi-dev libedit-dev
+
+      - name: Restore incremental build and compiler caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            build
+            ~/.cache/ccache
+          key: clangd-build-ubuntu-24.04-gcc-${{ hashFiles('llvm/CMakeLists.txt', 'clang/CMakeLists.txt', 'clang-tools-extra/CMakeLists.txt') }}-${{ github.sha }}
+          restore-keys: |
+            clangd-build-ubuntu-24.04-gcc-${{ hashFiles('llvm/CMakeLists.txt', 'clang/CMakeLists.txt', 'clang-tools-extra/CMakeLists.txt') }}-
+            clangd-build-ubuntu-24.04-gcc-
+
+      # Reuse this branch's own Actions cache. Its last successful run already
+      # built Clang and check-clangd; do not trigger a second build on the old branch.
+      # GitHub checkout refreshes mtimes for every tracked file. That makes
+      # Ninja consider the entire restored build tree stale even when the
+      # source contents are unchanged. Restore old mtimes for unchanged files,
+      # while leaving files changed since the cached build revision untouched.
+      - name: Preserve Ninja incremental state across checkout
+        run: |
+          marker="build/.clangd-incremental-base"
+          if [ ! -s "$marker" ]; then
+            echo "No previous source revision marker; using a clean/incremental first build."
+            exit 0
+          fi
+
+          base="$(cat "$marker")"
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$base"
+          fi
+          git cat-file -e "$base^{commit}"
+
+          python3 - "$base" "$GITHUB_SHA" <<'PY'
+          import os
+          import subprocess
+          import sys
+
+          base, head = sys.argv[1:]
+          changed = set(subprocess.check_output(
+              ["git", "diff", "--name-only", "-z", base, head]
+          ).decode().rstrip("\0").split("\0"))
+          if changed == {""}:
+              changed.clear()
+
+          tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
+          old_time = 946684800  # 2000-01-01 UTC, older than restored build outputs.
+          adjusted = 0
+          for path in tracked:
+              if not path or path in changed or not os.path.lexists(path):
+                  continue
+              try:
+                  os.utime(path, (old_time, old_time), follow_symlinks=False)
+                  adjusted += 1
+              except (NotImplementedError, OSError):
+                  # Ignore platform-specific entries that cannot have mtimes set.
+                  pass
+          print(f"Preserved Ninja timestamps: {adjusted} unchanged tracked files; "
+                f"{len(changed)} changed paths retain checkout timestamps.")
+          PY
+
+      - name: Configure LLVM, Clang and clang-tools-extra
+        run: |
+          cmake -S llvm -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DLLVM_ENABLE_PROJECTS="clang;clang-tools-extra" \
+            -DLLVM_TARGETS_TO_BUILD=Native \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DCLANGD_BUILD_XPC=OFF \
+            -DCLANGD_ENABLE_REMOTE=OFF
+
+      # Warm the Clang compiler build first. The resulting object files and
+      # ccache entries are persisted by the cache above and reused by later
+      # regression-test commits on this branch.
+      - name: Warm Clang compiler build cache
+        run: cmake --build build --target clang --parallel 2
+
+      # Build libc++ against the just-built reflection-enabled Clang and run
+      # the focused cross-module define_static_array link regression. Do not
+      # substitute check-clangd here: that target does not execute libc++ tests.
+      - name: Build libc++ test dependencies and run static-array module link regression
+        run: |
+          cmake -S runtimes -B build/libcxx-regression -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER="$GITHUB_WORKSPACE/build/bin/clang" \
+            -DCMAKE_CXX_COMPILER="$GITHUB_WORKSPACE/build/bin/clang++" \
+            -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi;libunwind" \
+            -DLIBCXX_CXX_ABI=libcxxabi \
+            -DLIBCXX_ENABLE_WERROR=OFF \
+            -DLIBCXX_ENABLE_LOCALIZATION=OFF \
+            -DLIBCXX_ENABLE_WIDE_CHARACTERS=OFF \
+            -DLIBCXX_INCLUDE_TESTS=ON \
+            -DLIBCXXABI_ENABLE_WERROR=OFF \
+            -DLIBUNWIND_ENABLE_WERROR=OFF \
+            -C libcxx/cmake/caches/Generic-cxx26.cmake
+          cmake --build build/libcxx-regression --target cxx-test-depends --parallel 2
+          cmake --build build --target split-file --parallel 2
+          export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
+          build/bin/llvm-lit -sv --filter=define-static-array- \
+            build/libcxx-regression/libcxx/test
+          # Keep the passing compiler-level NTTP control and run the direct
+          # define_static_array reproducer across an importing translation unit.
+          # The previous serializer-based test depended on unsupported splice
+          # reflection behavior and is intentionally no longer part of this run.
+          build/bin/llvm-lit -sv \
+            build/tools/clang/test/Modules/reflection-nttp-module-link.cpp \
+            build/tools/clang/test/Modules/define-static-array-template-ice.cpp
+
+      # check-clangd runs both clangd's unit tests and its lit regression suite.
+      # This includes modules-prebuilt.test, which verifies actual BMI reuse.
+      - name: Build and run clangd tests incrementally
+        run: cmake --build build --target check-clangd --parallel 2
+
+      - name: Record source revision for next incremental build
+        run: echo "$GITHUB_SHA" > build/.clangd-incremental-base
+
+      - name: Show compiler cache statistics
+        if: always()
+        run: ccache --show-stats

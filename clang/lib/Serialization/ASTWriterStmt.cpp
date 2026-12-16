@@ -550,8 +550,13 @@ void ASTStmtWriter::VisitCXXExpansionStmt(CXXExpansionStmt *S) {
   Record.AddStmt(S->getSizeExpr());
   Record.AddStmt(S->getBody());
 
-  Record.writeUInt32(S->getNumInstantiations());
-  for (size_t k = 0; k < S->getNumInstantiations(); ++k)
+  // A dependent-size expansion has no concrete instantiations until its
+  // enclosing template is instantiated. Do not query getNumInstantiations()
+  // while serializing the pattern.
+  const unsigned NumInstantiations =
+      S->hasDependentSize() ? 0 : S->getNumInstantiations();
+  Record.writeUInt32(NumInstantiations);
+  for (size_t k = 0; k < NumInstantiations; ++k)
     Record.AddStmt(S->getInstantiation(k));
 }
 
