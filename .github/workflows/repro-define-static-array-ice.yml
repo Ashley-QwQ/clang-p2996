@@ -1,0 +1,86 @@
+name: Reproduce define_static_array template ICE
+
+on:
+  push:
+    branches:
+      - 'repro/define-static-array-template-ice'
+    paths:
+      - '.github/workflows/repro-define-static-array-ice.yml'
+      - 'clang/test/Modules/repro-define-static-array-template-ice.cppm'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout P2996 branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake ccache
+
+      - name: Configure Clang with libc++
+        run: |
+          cmake -S llvm -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS=clang \
+            -DLLVM_ENABLE_RUNTIMES=libcxx \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_PARALLEL_COMPILE_JOBS=3 \
+            -DLLVM_PARALLEL_LINK_JOBS=2
+
+      - name: Build P2996 Clang and libc++
+        run: ninja -C build clang cxx
+
+      - name: Compile the unchanged reproducer
+        id: repro
+        shell: bash
+        run: |
+          set +e
+          build/bin/clang++ \
+            -std=c++26 -freflection-latest \
+            -nostdinc++ \
+            -isystem "$GITHUB_WORKSPACE/build/include/c++/v1" \
+            -isystem "$GITHUB_WORKSPACE/libcxx/include" \
+            -fsyntax-only \
+            "$GITHUB_WORKSPACE/clang/test/Modules/repro-define-static-array-template-ice.cppm" \
+            > repro.log 2>&1
+          status=$?
+          cat repro.log
+          echo "clang_exit_code=$status" >> "$GITHUB_OUTPUT"
+          if grep -q "PLEASE submit a bug report" repro.log; then
+            echo "result=compiler-crash" >> "$GITHUB_OUTPUT"
+            exit 1
+          elif [ "$status" -eq 0 ]; then
+            echo "result=compiled" >> "$GITHUB_OUTPUT"
+          else
+            echo "result=compile-error" >> "$GITHUB_OUTPUT"
+            exit "$status"
+          fi
+
+      - name: Upload compiler output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: define-static-array-template-ice-log
+          path: repro.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Summarize result
+        if: always()
+        run: |
+          echo "### define_static_array template reproducer" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Source: unchanged minimal reproducer (no import std)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Result: ${{ steps.repro.outputs.result || 'build failed before reproducer' }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Clang exit code: ${{ steps.repro.outputs.clang_exit_code || 'not run' }}" >> "$GITHUB_STEP_SUMMARY"
