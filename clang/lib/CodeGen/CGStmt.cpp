@@ -1570,6 +1570,8 @@ void CodeGenFunction::EmitCXXExpansionStmt(const CXXExpansionStmt &S,
     if (auto *WithCleanups = dyn_cast<ExprWithCleanups>(Select))
       Select = WithCleanups->getSubExpr();
 
+    // An iterable expansion's range variable is only used to form the
+    // compile-time sequence of instantiations; it has no runtime lifetime.
     if (auto *DS = dyn_cast<CXXDestructurableExpansionSelectExpr>(Select)) {
       auto *DD = DS->getDecompositionDecl();
       EmitVarDecl(*DD);
