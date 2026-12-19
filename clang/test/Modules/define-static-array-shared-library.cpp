@@ -19,9 +19,14 @@ extern "C" void *memcpy(void *, const void *, size_t);
 export module A;
 
 export struct A {
-  void foo() const {
+  int foo() const {
     constexpr std::span<const std::meta::info> Definitions =
         std::define_static_array(std::vector<std::meta::info>{^^int});
+    int Count = 0;
+    template for (constexpr auto D : Definitions) {
+      ++Count;
+    }
+    return Count;
   }
 };
 
@@ -29,5 +34,5 @@ export struct A {
 import A;
 int main() {
   A value;
-  value.foo();
+  return value.foo() != 1;
 }
