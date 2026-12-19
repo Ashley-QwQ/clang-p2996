@@ -44,6 +44,7 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/Type.h"
+#include "llvm/Support/Signals.h"
 #include <optional>
 
 using namespace clang;
@@ -175,9 +176,11 @@ void CodeGenFunction::EmitDecl(const Decl &D, bool EvaluateConditionDecl) {
     assert(VD.isLocalVarDecl() &&
            "Should not see file-scope variables inside a function!");
 
-    EmitVarDecl(VD);
-    if (EvaluateConditionDecl)
-      MaybeEmitDeferredVarDeclInit(&VD);
+    if (!VD.getType()->isConstevalOnly()) {
+      EmitVarDecl(VD);
+      if (EvaluateConditionDecl)
+        MaybeEmitDeferredVarDeclInit(&VD);
+    }
 
     return;
   }
