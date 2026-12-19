@@ -128,7 +128,7 @@ jobs:
             -DLIBUNWIND_ENABLE_WERROR=OFF \
             -C libcxx/cmake/caches/Generic-cxx26.cmake
           cmake --build build/libcxx-regression --target cxx-test-depends --parallel 2
-          cmake --build build --target split-file --parallel 2
+          cmake --build build --target split-file llvm-nm --parallel 2
           export PATH="$GITHUB_WORKSPACE/build/bin:$PATH"
           build/bin/llvm-lit -sv --filter=define-static-array- \
             build/libcxx-regression/libcxx/test
@@ -138,7 +138,8 @@ jobs:
           # reflection behavior and is intentionally no longer part of this run.
           build/bin/llvm-lit -sv \
             build/tools/clang/test/Modules/reflection-nttp-module-link.cpp \
-            build/tools/clang/test/Modules/define-static-array-template-ice.cpp
+            build/tools/clang/test/Modules/define-static-array-template-ice.cpp \
+            build/tools/clang/test/Modules/define-static-array-shared-library.cpp
 
       # check-clangd runs both clangd's unit tests and its lit regression suite.
       # This includes modules-prebuilt.test, which verifies actual BMI reuse.

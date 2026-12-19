@@ -2156,7 +2156,7 @@ static bool ParseTrieEntries(DataExtractor &data, lldb::offset_t offset,
         resolver_addresses.insert(resolver_addr);
       } else
         e.entry.other = 0;
-    }
+      }
     bool add_this_entry = false;
     if (Flags(e.entry.flags).Test(EXPORT_SYMBOL_FLAGS_REEXPORT) &&
         import_name && import_name[0]) {
@@ -2171,8 +2171,8 @@ static bool ParseTrieEntries(DataExtractor &data, lldb::offset_t offset,
     if (add_this_entry) {
       std::string name;
       if (!nameSlices.empty()) {
-        for (auto name_slice : nameSlices)
-          name.append(name_slice.data(), name_slice.size());
+      for (auto name_slice : nameSlices)
+        name.append(name_slice.data(), name_slice.size());
       }
       if (name.size() > 1) {
         // Skip the leading '_'
@@ -2206,10 +2206,10 @@ static bool ParseTrieEntries(DataExtractor &data, lldb::offset_t offset,
       if (!ParseTrieEntries(data, childNodeOffset, is_arm, text_seg_base_addr,
                             nameSlices, resolver_addresses, reexports,
                             ext_symbols)) {
-        return false;
-      }
+      return false;
     }
-    nameSlices.pop_back();
+    }
+      nameSlices.pop_back();
   }
   return true;
 }
@@ -2577,6 +2577,12 @@ void ObjectFileMachO::ParseSymtab(Symtab &symtab) {
       }
     }
   } else {
+    lldb::offset_t symoff = symtab_load_command.symoff;
+    lldb::offset_t stroff = symtab_load_command.stroff;
+    lldb::offset_t export_off = dyld_info.export_off;
+    lldb::offset_t indirectsymoff = dysymtab.indirectsymoff;
+    lldb::offset_t function_starts_off = function_starts_load_command.dataoff;
+    lldb::offset_t exports_trie_off = exports_trie_load_command.dataoff;
     if (is_local_shared_cache_image) {
       // The load commands in shared cache images are relative to the
       // beginning of the shared cache, not the library image. The
@@ -2588,17 +2594,17 @@ void ObjectFileMachO::ParseSymtab(Symtab &symtab) {
       lldb::addr_t linkedit_offset = linkedit_section_sp->GetFileOffset();
       lldb::offset_t linkedit_slide =
           linkedit_offset - m_linkedit_original_offset;
-      symtab_load_command.symoff += linkedit_slide;
-      symtab_load_command.stroff += linkedit_slide;
-      dyld_info.export_off += linkedit_slide;
-      dysymtab.indirectsymoff += linkedit_slide;
-      function_starts_load_command.dataoff += linkedit_slide;
-      exports_trie_load_command.dataoff += linkedit_slide;
+      symoff += linkedit_slide;
+      stroff += linkedit_slide;
+      export_off += linkedit_slide;
+      indirectsymoff += linkedit_slide;
+      function_starts_off += linkedit_slide;
+      exports_trie_off += linkedit_slide;
     }
 
-    nlist_data.SetData(m_data, symtab_load_command.symoff,
+    nlist_data.SetData(m_data, symoff,
                        nlist_data_byte_size);
-    strtab_data.SetData(m_data, symtab_load_command.stroff,
+    strtab_data.SetData(m_data, stroff,
                         strtab_data_byte_size);
 
     // We shouldn't have exports data from both the LC_DYLD_INFO command
@@ -2606,19 +2612,19 @@ void ObjectFileMachO::ParseSymtab(Symtab &symtab) {
     lldbassert(!((dyld_info.export_size > 0)
                  && (exports_trie_load_command.datasize > 0)));
     if (dyld_info.export_size > 0) {
-      dyld_trie_data.SetData(m_data, dyld_info.export_off,
+      dyld_trie_data.SetData(m_data, export_off,
                              dyld_info.export_size);
     } else if (exports_trie_load_command.datasize > 0) {
-      dyld_trie_data.SetData(m_data, exports_trie_load_command.dataoff,
+      dyld_trie_data.SetData(m_data, exports_trie_off,
                              exports_trie_load_command.datasize);
     }
 
     if (dysymtab.nindirectsyms != 0) {
-      indirect_symbol_index_data.SetData(m_data, dysymtab.indirectsymoff,
+      indirect_symbol_index_data.SetData(m_data, indirectsymoff,
                                          dysymtab.nindirectsyms * 4);
     }
     if (function_starts_load_command.cmd) {
-      function_starts_data.SetData(m_data, function_starts_load_command.dataoff,
+      function_starts_data.SetData(m_data, function_starts_off,
                                    function_starts_load_command.datasize);
     }
   }
