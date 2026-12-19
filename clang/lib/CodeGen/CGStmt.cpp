@@ -1576,8 +1576,6 @@ void CodeGenFunction::EmitCXXExpansionStmt(const CXXExpansionStmt &S,
       for (auto *B : DD->bindings())
         if (auto *H = B->getHoldingVar())
           EmitVarDecl(*H);
-    } else if (auto *IS = dyn_cast<CXXIterableExpansionSelectExpr>(Select)) {
-      EmitVarDecl(*IS->getRangeVar());
     }
   }
 
