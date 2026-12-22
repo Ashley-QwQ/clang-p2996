@@ -348,8 +348,8 @@ void CGDebugInfo::setLocation(SourceLocation Loc) {
 
 llvm::DIScope *CGDebugInfo::getDeclContextDescriptor(const Decl *D) {
   llvm::DIScope *Mod = getParentModuleOrNull(D);
-  return getContextDescriptor(cast<Decl>(D->getDeclContext()),
-                              Mod ? Mod : TheCU);
+  const DeclContext *Context = D->getDeclContext()->getNonTransparentContext();
+  return getContextDescriptor(cast<Decl>(Context), Mod ? Mod : TheCU);
 }
 
 llvm::DIScope *CGDebugInfo::getContextDescriptor(const Decl *Context,
