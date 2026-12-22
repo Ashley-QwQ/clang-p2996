@@ -1463,11 +1463,8 @@ ExprResult Parser::ParseLambdaExpressionAfterIntroducer(
 
     addStaticToLambdaDeclSpecifier(*this, StaticLoc, DS);
     addConstexprToLambdaDeclSpecifier(*this, ConstexprLoc, DS);
-  }
-
-  if (ConstevalLoc.isValid())
-    // Could have been parsed from specifiers, or could be a consteval block.
     addConstevalToLambdaDeclSpecifier(*this, ConstevalLoc, DS);
+  }
 
   Actions.ActOnLambdaClosureParameters(getCurScope(), ParamInfo);
 

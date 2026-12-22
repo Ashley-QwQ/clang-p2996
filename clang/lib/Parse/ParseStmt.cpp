@@ -1944,8 +1944,6 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc) {
   unsigned ScopeFlags = 0;
   if (C99orCXXorObjC)
     ScopeFlags = Scope::DeclScope | Scope::ControlScope;
-  if (TemplateKWLoc.isValid())
-    ScopeFlags |= Scope::TemplateParamScope;
 
   ParseScope ForScope(this, ScopeFlags);
 
@@ -2218,6 +2216,8 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc) {
   StmtResult ForRangeStmt;
   StmtResult ForEachStmt;
 
+  ParseScope ElementsScope(this, ForRangeInfo.ExpansionStmt ? Scope::TemplateParamScope : 0);
+
   if (ForRangeInfo.ParsedForRangeDecl()) {
     if (ForRangeInfo.ExpansionStmt)
       ForRangeStmt = Actions.ActOnCXXExpansionStmt(
@@ -2284,9 +2284,9 @@ StmtResult Parser::ParseForStatement(SourceLocation *TrailingElseLoc) {
 
   // Pop the body scope if needed.
   InnerScope.Exit();
-
   getActions().OpenACC().ActOnForStmtEnd(ForLoc, Body);
 
+  ElementsScope.Exit();
   // Leave the for-scope.
   ForScope.Exit();
 

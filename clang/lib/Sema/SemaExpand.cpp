@@ -135,15 +135,6 @@ bool tryMakeCXXIterableExpansionSelectExpr(
 
   if (Range->getType()->isArrayType())
     return false;
-  SourceLocation RangeLoc = Range->getExprLoc();
-
-  DeclarationNameInfo BeginName(&S.PP.getIdentifierTable().get("begin"),
-                                RangeLoc);
-  LookupResult BeginLR(S, BeginName, Sema::LookupMemberName);
-  {
-    if (auto *RD = Range->getType()->getAsCXXRecordDecl())
-      S.LookupQualifiedName(BeginLR, RD);
-  }
 
   VarDecl *RangeVar;
   Expr *VarRef;
@@ -173,10 +164,19 @@ bool tryMakeCXXIterableExpansionSelectExpr(
       return false;
 
     DeclarationNameInfo Name(II, Range->getBeginLoc());
-    VarRef = S.BuildDeclRefExpr(RangeVar, Range->getType(), VK_LValue, Name,
+    VarRef = S.BuildDeclRefExpr(RangeVar, RangeVar->getType(), VK_LValue, Name,
                                 nullptr, RangeVar);
   }
 
+  SourceLocation RangeLoc = Range->getExprLoc();
+
+  DeclarationNameInfo BeginName(&S.PP.getIdentifierTable().get("begin"),
+                                RangeLoc);
+  LookupResult BeginLR(S, BeginName, Sema::LookupMemberName);
+  {
+    if (auto *RD = VarRef->getType()->getAsCXXRecordDecl())
+      S.LookupQualifiedName(BeginLR, RD);
+  }
   ExprResult BeginResult;
   {
     OverloadCandidateSet CandidateSet(RangeLoc,
